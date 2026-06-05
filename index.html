@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Speech → Transcription</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -25,93 +24,46 @@
       width: 100%;
       max-width: 480px;
     }
-    h1 {
-      font-size: 1.2rem;
-      font-weight: 500;
-      color: #c8c8e0;
-      margin-bottom: 2rem;
-      letter-spacing: 0.02em;
-    }
+    h1 { font-size: 1.2rem; font-weight: 500; color: #c8c8e0; margin-bottom: 2rem; letter-spacing: 0.02em; }
     .btn-record {
-      width: 100%;
-      padding: 1rem;
-      border-radius: 12px;
-      border: none;
-      font-size: 1rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.2s;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.6rem;
+      width: 100%; padding: 1rem; border-radius: 12px; border: none;
+      font-size: 1rem; font-weight: 500; cursor: pointer; transition: all 0.2s;
+      display: flex; align-items: center; justify-content: center; gap: 0.6rem;
     }
     .btn-record.idle { background: #5a4fcf; color: #fff; }
     .btn-record.idle:hover { background: #6a5fdf; }
-    .btn-record.recording {
-      background: #cf4f5a;
-      color: #fff;
-      animation: pulse 1.5s infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.75; }
-    }
-    .status {
-      margin-top: 1.25rem;
-      font-size: 0.82rem;
-      color: #8888aa;
-      text-align: center;
-      min-height: 1.2rem;
-    }
+    .btn-record.recording { background: #cf4f5a; color: #fff; animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.75; } }
+    .status { margin-top: 1.25rem; font-size: 0.82rem; color: #8888aa; text-align: center; min-height: 1.2rem; }
     .result-box {
-      margin-top: 1.5rem;
-      background: #0f0f18;
-      border: 1px solid #2a2a3a;
-      border-radius: 10px;
-      padding: 1rem;
-      font-size: 0.9rem;
-      line-height: 1.6;
-      color: #d0d0e8;
-      min-height: 80px;
-      white-space: pre-wrap;
-      display: none;
+      margin-top: 1.5rem; background: #0f0f18; border: 1px solid #2a2a3a;
+      border-radius: 10px; padding: 1rem; font-size: 0.9rem; line-height: 1.6;
+      color: #d0d0e8; min-height: 80px; white-space: pre-wrap; display: none;
     }
     .result-box.visible { display: block; }
-    .actions {
-      margin-top: 0.75rem;
-      display: none;
-      gap: 0.5rem;
-      flex-wrap: wrap;
-    }
+    .actions { margin-top: 0.75rem; display: none; gap: 0.5rem; flex-wrap: wrap; }
     .actions.visible { display: flex; }
     .action-btn {
-      background: none;
-      border: 1px solid #2a2a3a;
-      color: #8888aa;
-      border-radius: 6px;
-      padding: 0.4rem 0.9rem;
-      font-size: 0.78rem;
-      cursor: pointer;
-      transition: all 0.2s;
+      background: none; border: 1px solid #2a2a3a; color: #8888aa;
+      border-radius: 6px; padding: 0.4rem 0.9rem; font-size: 0.78rem;
+      cursor: pointer; transition: all 0.2s;
     }
     .action-btn:hover { border-color: #5a4fcf; color: #c8c8e0; }
+    .action-btn.pdf { border-color: #2a2a3a; }
     .action-btn.pdf:hover { border-color: #cf4f5a; color: #cf4f5a; }
+    .action-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; display: inline-block; }
   </style>
 </head>
 <body>
   <div class="card">
     <h1>🎙 Speech → Transcription</h1>
-
     <button class="btn-record idle" id="recordBtn" onclick="toggleRecording()">
       <span class="dot"></span>
       <span id="btnLabel">Commencer l'enregistrement</span>
     </button>
-
     <div class="status" id="status">En attente…</div>
     <div class="result-box" id="resultBox"></div>
-
     <div class="actions" id="actions">
       <button class="action-btn" id="copyBtn" onclick="copyText()">📋 Copier</button>
       <button class="action-btn pdf" id="pdfBtn" onclick="exportPDF()">📄 Exporter en PDF</button>
@@ -119,11 +71,13 @@
   </div>
 
   <script>
-    const WEBHOOK_URL = 'https://n8n-pro.kaeyros.org/webhook/transcribe';
+    const WEBHOOK_URL      = 'https://n8n-pro.kaeyros.org/webhook/transcribe';
+    const WEBHOOK_PDF_URL  = 'https://n8n-pro.kaeyros.org/webhook/transcribe-pdf';
 
     let mediaRecorder = null;
-    let audioChunks = [];
-    let isRecording = false;
+    let audioChunks   = [];
+    let isRecording   = false;
+    let lastAudioBlob = null; // on garde le blob pour le re-envoyer si besoin de PDF
 
     async function toggleRecording() {
       if (!isRecording) await startRecording();
@@ -157,9 +111,9 @@
     }
 
     async function sendToN8n() {
-      const blob = new Blob(audioChunks, { type: 'audio/webm' });
+      lastAudioBlob = new Blob(audioChunks, { type: 'audio/webm' });
       const formData = new FormData();
-      formData.append('data', blob, 'audio.webm');
+      formData.append('data', lastAudioBlob, 'audio.webm');
 
       try {
         const response = await fetch(WEBHOOK_URL, { method: 'POST', body: formData });
@@ -202,156 +156,36 @@
       });
     }
 
-    // === FONCTION D'EXPORT PDF STYLÉE ===
-    function exportPDF() {
-      const text = document.getElementById('resultBox').textContent;
-      if (!text) return;
+    async function exportPDF() {
+      if (!lastAudioBlob) return;
+      const pdfBtn = document.getElementById('pdfBtn');
+      pdfBtn.disabled = true;
+      pdfBtn.textContent = '⏳ Génération…';
+      setStatus('⏳ Génération du PDF côté serveur…');
 
-      const { jsPDF } = window.jspdf;
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const formData = new FormData();
+      formData.append('data', lastAudioBlob, 'audio.webm');
 
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      const margin = 22;
-      const usableWidth = pageWidth - margin * 2;
+      try {
+        const response = await fetch(WEBHOOK_PDF_URL, { method: 'POST', body: formData });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-      const now = new Date();
-      const dateStr = now.toLocaleDateString('fr-FR', {
-        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
-      });
-      const timeStr = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        // Le serveur retourne directement un PDF binaire
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `transcription-${new Date().toISOString().slice(0,10)}.pdf`;
+        a.click();
+        URL.revokeObjectURL(url);
 
-      // === COULEURS ===
-      const primary = [90, 79, 207];
-      const primaryDark = [70, 60, 180];
-      const accent = [207, 79, 90];
-      const textDark = [35, 35, 50];
-      const textMuted = [130, 130, 160];
-
-      // === EN-TÊTE : bandeau avec dégradé simulé ===
-      const headerHeight = 42;
-      doc.setFillColor(primary[0], primary[1], primary[2]);
-      doc.rect(0, 0, pageWidth, headerHeight, 'F');
-      doc.setFillColor(primaryDark[0], primaryDark[1], primaryDark[2]);
-      doc.rect(pageWidth * 0.6, 0, pageWidth * 0.4, headerHeight, 'F');
-
-      // Cercles décoratifs
-      doc.setFillColor(255, 255, 255);
-      doc.setGState(new doc.GState({ opacity: 0.08 }));
-      doc.circle(pageWidth - 15, 10, 25, 'F');
-      doc.circle(pageWidth - 5, 35, 18, 'F');
-      doc.setGState(new doc.GState({ opacity: 1 }));
-
-      // Icône micro (corrigée : sans arc)
-      const micX = margin + 4;
-      const micY = 15;
-      // Corps du micro (rectangle arrondi simulé)
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(micX - 2.5, micY, 5, 8, 2, 2, 'F');
-      // Support en U (3 lignes)
-      doc.setDrawColor(255, 255, 255);
-      doc.setLineWidth(0.8);
-      doc.line(micX - 4, micY + 4, micX - 4, micY + 9);
-      doc.line(micX - 4, micY + 9, micX + 4, micY + 9);
-      doc.line(micX + 4, micY + 9, micX + 4, micY + 4);
-      // Pied
-      doc.line(micX, micY + 9, micX, micY + 12);
-      doc.line(micX - 3, micY + 12, micX + 3, micY + 12);
-
-      // Titre principal
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(22);
-      doc.setTextColor(255, 255, 255);
-      doc.text('Transcription', margin + 14, 20);
-
-      // Sous-titre
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(10);
-      doc.setTextColor(220, 220, 240);
-      doc.text(`${dateStr}  •  ${timeStr}`, margin + 14, 28);
-
-      // Ligne d'accent
-      doc.setFillColor(accent[0], accent[1], accent[2]);
-      doc.rect(0, headerHeight, pageWidth, 1.2, 'F');
-
-      // === CORPS ===
-      let y = headerHeight + 18;
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
-      doc.setTextColor(primary[0], primary[1], primary[2]);
-      doc.text('CONTENU', margin, y);
-      y += 2;
-
-      doc.setDrawColor(primary[0], primary[1], primary[2]);
-      doc.setLineWidth(0.4);
-      doc.line(margin, y, margin + 20, y);
-      y += 8;
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(11);
-      doc.setTextColor(textDark[0], textDark[1], textDark[2]);
-      const lineHeight = 6.5;
-      const lines = doc.splitTextToSize(text, usableWidth);
-
-      let pageNum = 1;
-
-      for (let i = 0; i < lines.length; i++) {
-        if (y + lineHeight > pageHeight - margin - 10) {
-          drawFooter(doc, pageWidth, pageHeight, margin, pageNum, primary, textMuted);
-          doc.addPage();
-          pageNum++;
-          y = margin + 10;
-
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(10);
-          doc.setTextColor(primary[0], primary[1], primary[2]);
-          doc.text('Transcription (suite)', margin, y);
-          doc.setDrawColor(primary[0], primary[1], primary[2]);
-          doc.setLineWidth(0.3);
-          doc.line(margin, y + 1.5, margin + 35, y + 1.5);
-          y += 10;
-
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(11);
-          doc.setTextColor(textDark[0], textDark[1], textDark[2]);
-        }
-        doc.text(lines[i], margin, y);
-        y += lineHeight;
+        setStatus('✅ PDF téléchargé.');
+      } catch (err) {
+        setStatus('❌ Erreur PDF : ' + err.message);
+      } finally {
+        pdfBtn.disabled = false;
+        pdfBtn.textContent = '📄 Exporter en PDF';
       }
-
-      const finalTotalPages = doc.internal.getNumberOfPages();
-      for (let p = 1; p <= finalTotalPages; p++) {
-        doc.setPage(p);
-        drawFooter(doc, pageWidth, pageHeight, margin, p, primary, textMuted, finalTotalPages);
-      }
-
-      const filename = `transcription-${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}.pdf`;
-      doc.save(filename);
-    }
-
-    function drawFooter(doc, pageWidth, pageHeight, margin, pageNum, primary, textMuted, totalPages) {
-      const footerY = pageHeight - 12;
-
-      doc.setDrawColor(220, 220, 230);
-      doc.setLineWidth(0.3);
-      doc.line(margin, footerY - 3, pageWidth - margin, footerY - 3);
-
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(8);
-      doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
-      doc.text('Speech → Transcription', margin, footerY);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      const pageText = `${pageNum} / ${totalPages}`;
-      const textWidth = doc.getTextWidth(pageText);
-
-      doc.setFillColor(primary[0], primary[1], primary[2]);
-      doc.circle(pageWidth - margin - textWidth - 5, footerY - 1, 1, 'F');
-
-      doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
-      doc.text(pageText, pageWidth - margin - textWidth, footerY);
     }
   </script>
 </body>
