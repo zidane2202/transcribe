@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Speech → Transcription</title>
+  <!-- jsPDF pour la génération du PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -77,8 +79,14 @@
       display: none;
     }
     .result-box.visible { display: block; }
-    .copy-btn {
+    .actions {
       margin-top: 0.75rem;
+      display: none;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .actions.visible { display: flex; }
+    .action-btn {
       background: none;
       border: 1px solid #2a2a3a;
       color: #8888aa;
@@ -86,10 +94,10 @@
       padding: 0.4rem 0.9rem;
       font-size: 0.78rem;
       cursor: pointer;
-      display: none;
+      transition: all 0.2s;
     }
-    .copy-btn.visible { display: inline-block; }
-    .copy-btn:hover { border-color: #5a4fcf; color: #c8c8e0; }
+    .action-btn:hover { border-color: #5a4fcf; color: #c8c8e0; }
+    .action-btn.pdf:hover { border-color: #cf4f5a; color: #cf4f5a; }
     .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; display: inline-block; }
   </style>
 </head>
@@ -104,7 +112,11 @@
 
     <div class="status" id="status">En attente…</div>
     <div class="result-box" id="resultBox"></div>
-    <button class="copy-btn" id="copyBtn" onclick="copyText()">Copier le texte</button>
+
+    <div class="actions" id="actions">
+      <button class="action-btn" id="copyBtn" onclick="copyText()">📋 Copier</button>
+      <button class="action-btn pdf" id="pdfBtn" onclick="exportPDF()">📄 Exporter en PDF</button>
+    </div>
   </div>
 
   <script>
@@ -180,14 +192,77 @@
       const box = document.getElementById('resultBox');
       box.textContent = text;
       box.classList.add('visible');
-      document.getElementById('copyBtn').classList.add('visible');
+      document.getElementById('actions').classList.add('visible');
     }
 
     function copyText() {
       navigator.clipboard.writeText(document.getElementById('resultBox').textContent).then(() => {
-        document.getElementById('copyBtn').textContent = 'Copié ✓';
-        setTimeout(() => { document.getElementById('copyBtn').textContent = 'Copier le texte'; }, 2000);
+        const btn = document.getElementById('copyBtn');
+        btn.textContent = '✓ Copié';
+        setTimeout(() => { btn.textContent = '📋 Copier'; }, 2000);
       });
+    }
+
+    function exportPDF() {
+      const text = document.getElementById('resultBox').textContent;
+      if (!text) return;
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4'
+      });
+
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const margin = 20;
+      const usableWidth = pageWidth - margin * 2;
+      let y = 25;
+
+      // Titre
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(18);
+      doc.setTextColor(40, 40, 60);
+      doc.text('Transcription', margin, y);
+      y += 8;
+
+      // Date / heure
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(130, 130, 160);
+      const now = new Date();
+      const dateStr = now.toLocaleDateString('fr-FR', {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+      });
+      const timeStr = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      doc.text(`${dateStr} • ${timeStr}`, margin, y);
+      y += 4;
+
+      // Ligne de séparation
+      doc.setDrawColor(220, 220, 230);
+      doc.setLineWidth(0.3);
+      doc.line(margin, y, pageWidth - margin, y);
+      y += 10;
+
+      // Corps du texte
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(11);
+      doc.setTextColor(30, 30, 40);
+      const lineHeight = 6;
+      const lines = doc.splitTextToSize(text, usableWidth);
+
+      for (let i = 0; i < lines.length; i++) {
+        if (y + lineHeight > doc.internal.pageSize.getHeight() - margin) {
+          doc.addPage();
+          y = margin;
+        }
+        doc.text(lines[i], margin, y);
+        y += lineHeight;
+      }
+
+      // Nom de fichier basé sur la date
+      const filename = `transcription-${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}.pdf`;
+      doc.save(filename);
     }
   </script>
 </body>
