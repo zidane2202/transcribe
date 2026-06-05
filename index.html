@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Speech → Transcription</title>
-  <!-- jsPDF pour la génération du PDF -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -203,66 +202,163 @@
       });
     }
 
+    // === FONCTION D'EXPORT PDF STYLÉE ===
     function exportPDF() {
       const text = document.getElementById('resultBox').textContent;
       if (!text) return;
 
       const { jsPDF } = window.jspdf;
-      const doc = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4'
-      });
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
       const pageWidth = doc.internal.pageSize.getWidth();
-      const margin = 20;
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 22;
       const usableWidth = pageWidth - margin * 2;
-      let y = 25;
 
-      // Titre
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(18);
-      doc.setTextColor(40, 40, 60);
-      doc.text('Transcription', margin, y);
-      y += 8;
-
-      // Date / heure
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(10);
-      doc.setTextColor(130, 130, 160);
       const now = new Date();
       const dateStr = now.toLocaleDateString('fr-FR', {
         weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
       });
       const timeStr = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      doc.text(`${dateStr} • ${timeStr}`, margin, y);
-      y += 4;
 
-      // Ligne de séparation
-      doc.setDrawColor(220, 220, 230);
-      doc.setLineWidth(0.3);
-      doc.line(margin, y, pageWidth - margin, y);
-      y += 10;
+      // === COULEURS (cohérentes avec l'interface) ===
+      const primary = [90, 79, 207];      // #5a4fcf
+      const primaryDark = [70, 60, 180];
+      const accent = [207, 79, 90];      // #cf4f5a
+      const textDark = [35, 35, 50];
+      const textMuted = [130, 130, 160];
 
-      // Corps du texte
+      // === EN-TÊTE : bandeau avec dégradé simulé ===
+      const headerHeight = 42;
+      // Fond principal
+      doc.setFillColor(primary[0], primary[1], primary[2]);
+      doc.rect(0, 0, pageWidth, headerHeight, 'F');
+      // Couche de dégradé (plus sombre à droite)
+      doc.setFillColor(primaryDark[0], primaryDark[1], primaryDark[2]);
+      doc.rect(pageWidth * 0.6, 0, pageWidth * 0.4, headerHeight, 'F');
+
+      // Cercles décoratifs en haut à droite
+      doc.setFillColor(255, 255, 255);
+      doc.setGState(new doc.GState({ opacity: 0.08 }));
+      doc.circle(pageWidth - 15, 10, 25, 'F');
+      doc.circle(pageWidth - 5, 35, 18, 'F');
+      doc.setGState(new doc.GState({ opacity: 1 }));
+
+      // Icône micro (simulée par un cercle + rectangle)
+      doc.setFillColor(255, 255, 255);
+      doc.circle(margin + 4, 18, 3.5, 'F');
+      doc.setDrawColor(255, 255, 255);
+      doc.setLineWidth(0.8);
+      doc.arc(margin + 4, 18, 5.5, 0, Math.PI, false, 'S');
+      doc.line(margin + 4, 23.5, margin + 4, 26);
+
+      // Titre principal
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(22);
+      doc.setTextColor(255, 255, 255);
+      doc.text('Transcription', margin + 14, 20);
+
+      // Sous-titre : date et heure
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(220, 220, 240);
+      doc.text(`${dateStr}  •  ${timeStr}`, margin + 14, 28);
+
+      // Petite ligne d'accent sous le bandeau
+      doc.setFillColor(accent[0], accent[1], accent[2]);
+      doc.rect(0, headerHeight, pageWidth, 1.2, 'F');
+
+      // === CORPS DU DOCUMENT ===
+      let y = headerHeight + 18;
+
+      // Petit label "CONTENU"
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(primary[0], primary[1], primary[2]);
+      doc.text('CONTENU', margin, y);
+      y += 2;
+
+      // Ligne fine sous le label
+      doc.setDrawColor(primary[0], primary[1], primary[2]);
+      doc.setLineWidth(0.4);
+      doc.line(margin, y, margin + 20, y);
+      y += 8;
+
+      // Texte de la transcription
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(11);
-      doc.setTextColor(30, 30, 40);
-      const lineHeight = 6;
+      doc.setTextColor(textDark[0], textDark[1], textDark[2]);
+      const lineHeight = 6.5;
       const lines = doc.splitTextToSize(text, usableWidth);
 
+      let pageNum = 1;
+      const totalPages = Math.ceil((lines.length * lineHeight + y) / (pageHeight - margin - 25));
+
       for (let i = 0; i < lines.length; i++) {
-        if (y + lineHeight > doc.internal.pageSize.getHeight() - margin) {
+        if (y + lineHeight > pageHeight - margin - 10) {
+          // === PIED DE PAGE de la page actuelle ===
+          drawFooter(doc, pageWidth, pageHeight, margin, pageNum, totalPages, primary, textMuted);
           doc.addPage();
-          y = margin;
+          pageNum++;
+          y = margin + 10;
+
+          // Petit rappel du titre en haut des pages suivantes
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(10);
+          doc.setTextColor(primary[0], primary[1], primary[2]);
+          doc.text('Transcription (suite)', margin, y);
+          doc.setDrawColor(primary[0], primary[1], primary[2]);
+          doc.setLineWidth(0.3);
+          doc.line(margin, y + 1.5, margin + 35, y + 1.5);
+          y += 10;
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(11);
+          doc.setTextColor(textDark[0], textDark[1], textDark[2]);
         }
         doc.text(lines[i], margin, y);
         y += lineHeight;
       }
 
-      // Nom de fichier basé sur la date
+      // Recalcul du nombre total de pages (après coup)
+      const finalTotalPages = doc.internal.getNumberOfPages();
+      for (let p = 1; p <= finalTotalPages; p++) {
+        doc.setPage(p);
+        drawFooter(doc, pageWidth, pageHeight, margin, p, finalTotalPages, primary, textMuted);
+      }
+
+      // === SAUVEGARDE ===
       const filename = `transcription-${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}.pdf`;
       doc.save(filename);
+    }
+
+    // Fonction utilitaire pour dessiner le pied de page
+    function drawFooter(doc, pageWidth, pageHeight, margin, pageNum, totalPages, primary, textMuted) {
+      const footerY = pageHeight - 12;
+
+      // Ligne fine de séparation
+      doc.setDrawColor(220, 220, 230);
+      doc.setLineWidth(0.3);
+      doc.line(margin, footerY - 3, pageWidth - margin, footerY - 3);
+
+      // Texte à gauche
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(8);
+      doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
+      doc.text('Speech → Transcription', margin, footerY);
+
+      // Numéro de page à droite avec petit cercle coloré
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      const pageText = `${pageNum} / ${totalPages}`;
+      const textWidth = doc.getTextWidth(pageText);
+
+      // Petit point coloré avant le numéro
+      doc.setFillColor(primary[0], primary[1], primary[2]);
+      doc.circle(pageWidth - margin - textWidth - 5, footerY - 1, 1, 'F');
+
+      doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
+      doc.text(pageText, pageWidth - margin - textWidth, footerY);
     }
   </script>
 </body>
